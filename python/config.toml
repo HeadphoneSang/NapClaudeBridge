@@ -1,0 +1,90 @@
+# cc-napcat 配置文件
+# 修改后需要重启 bridge.py 才会生效。
+# 每个字段的详细说明见 README.md。
+
+[bridge]
+# 连接方式：
+#   "http" = NapCat 用「HTTP客户端」把消息事件 POST 到本程序，本程序用 NapCat「HTTP服务器」的 API 回复
+#   "ws"   = 本程序主动连接 NapCat 的「WebSocket服务器」，事件和回复都走这一条连接（NapCat 在远程服务器时推荐）
+mode = "http"
+
+# --- mode = "http" 时生效 ---
+http_listen_host = "127.0.0.1"    # NapCat 在本机填 "127.0.0.1"；同局域网/别的机器要访问填 "0.0.0.0"
+http_listen_port = 8765
+http_path = "/napcat"             # NapCat「HTTP客户端」的 URL 应填 http://<本机IP>:8765/napcat
+webhook_token = ""                # 与 NapCat「HTTP客户端」的 Token 一致；留空不校验（建议设一个）
+
+# --- mode = "ws" 时生效 ---
+ws_url = "ws://127.0.0.1:3001"    # NapCat「WebSocket服务器」地址；远程填 ws://<服务器IP>:3001
+ws_token = ""                     # 与 NapCat「WebSocket服务器」的 Token 一致；留空不校验
+
+[napcat]
+# 仅 mode = "http" 时用于发送回复：NapCat「HTTP服务器」的地址和 Token
+api_url = "http://127.0.0.1:3000"
+token = ""
+
+[access]
+# 允许私聊的 QQ 号（整数数组）。为空时会忽略所有私聊。
+# 不知道自己的 QQ 号？保持为空启动 bridge.py，用 QQ 给机器人账号发一条消息，
+# 日志里会出现 “忽略私聊 user_id=xxxx …”，把那个号码填到这里再重启。
+allowed_users = []
+
+# 允许响应的 QQ 群号（整数数组）。为空时会忽略所有群消息。
+allowed_groups = []
+
+# 群里是否必须 @机器人 才回复（推荐 true）
+group_require_at = true
+
+# 可选触发前缀，例如 "/ai "。设置后私聊必须以此开头；群里用它可以代替 @。
+# 留空 = 私聊直接说话即可，群里靠 @ 触发。
+trigger_prefix = ""
+
+[claude]
+# Claude Code 可执行文件。claude 在 PATH 里就填 "claude"；
+# 否则填完整路径，例如 'C:/Users/你/AppData/Roaming/npm/claude.cmd'
+bin = "claude"
+
+# Claude Code 的工作目录（它默认只能读写这个目录下的文件）
+cwd = "D:/Projects/cc-napcatt"
+
+# 留空 = 使用 Claude Code 默认模型；也可以写 "claude-opus-5-5" 等
+model = ""
+
+# Claude Code 权限模式（无头模式下没人能点“允许”，未授权工具会自动被拒绝）：
+#   "acceptEdits"         自动允许修改文件，其余靠 allowed_tools 放行
+#   "auto"                Claude Code 自动判断
+#   "bypassPermissions"   跳过全部权限检查（很危险，只建议隔离环境）
+#   "dontAsk" / "manual" / "plan"
+permission_mode = "acceptEdits"
+
+# 预先授权的工具（数组，逗号分隔传给 --allowedTools）。
+# 常用：Read, Grep, Glob, WebSearch, WebFetch, Edit, Write, Bash, TodoWrite
+# 想让它能执行命令就把 "Bash" 加进来（或写成 "Bash(git *)" 限制范围）。
+allowed_tools = ["Read", "Grep", "Glob", "WebSearch", "WebFetch"]
+
+# 明确禁止的工具（数组），留空即可
+disallowed_tools = []
+
+# 追加到 Claude Code 系统提示词后面
+append_system_prompt = """你正在通过 QQ 与用户对话，用户的消息会以 [QQ私聊] 或 [QQ群聊] 开头，附带发送者信息。
+请直接、简洁地用中文纯文本回答。QQ 不渲染 Markdown 表格或标题，请避免使用它们；代码内容可以直接给出。"""
+
+# 单次最多几轮工具调用，0 = 不限制
+max_turns = 0
+
+# 单条消息最长处理时间（秒），超时会终止 Claude Code 进程
+timeout_seconds = 900
+
+# 额外传给 claude 的参数，例如 ["--add-dir", "D:/other-project"]
+extra_args = []
+
+[reply]
+# 长回复会按这个长度分段发送（QQ 单条消息不宜过长）
+max_chunk_chars = 1500
+
+# Claude 处理超过 N 秒时先回一句“还在处理中，请稍候…”；0 = 关闭
+working_notice_after_seconds = 20
+
+[storage]
+sessions_file = "data/sessions.json"
+log_file = "logs/bridge.log"
