@@ -1,0 +1,28 @@
+services:
+  napcat:
+    image: ccr.ccs.tencentyun.com/head-com/napcat:latest
+    container_name: napcat
+    restart: unless-stopped
+
+    environment:
+      MODE: ws
+      WEBUI_TOKEN: "po008123123"
+
+    ports:
+      # Web 管理界面，仅允许本机访问
+      - "6099:6099"
+
+      # OneBot 11 正向 WebSocket
+      - "3001:3001"
+      - "3000:3000"
+
+    volumes:
+      # QQ 登录数据持久化
+      - ./data/qq:/app/.config/QQ
+
+      # NapCat 配置持久化
+      - ./data/config:/app/napcat/config
+
+      # 插件持久化
+      - ./data/plugins:/app/napcat/plugins
+

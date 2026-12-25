@@ -20,8 +20,11 @@ import java.util.logging.Logger;
 
 /**
  * 调用本机的 Claude Code CLI（无头/打印模式）：
- *   claude -p --output-format json --permission-prompts none [--resume <会话id>] ...
+ *   claude -p --output-format json [--permission-prompts none | --permission-mode <mode>] [--resume <会话id>] ...
  * prompt 走 stdin（UTF-8），回复从 stdout 的 JSON 里取 result / session_id。
+ *
+ * 权限参数在不同 claude 版本里名称不同：新版是 --permission-prompts，旧版（如 2.1.x）只有 --permission-mode。
+ * 构造时跑一次 claude --help 探测本机支持哪些，只传受支持的，避免 unknown option。
  */
 public final class ClaudeRunner {
 
@@ -43,12 +46,41 @@ public final class ClaudeRunner {
 
     private final Config cfg;
     private final Map<String, String> env = new HashMap<>();
+    /** 本机 claude CLI 支持的权限参数。 */
+    private final boolean supportsPermissionPrompts;
+    private final boolean supportsPermissionMode;
 
     public ClaudeRunner(Config cfg) {
         this.cfg = cfg;
         env.putAll(System.getenv());
         for (String key : NESTED_SESSION_ENV_VARS) {
             env.remove(key);
+        }
+        String help = cliHelp();
+        supportsPermissionPrompts = help.contains("--permission-prompts");
+        supportsPermissionMode = help.contains("--permission-mode");
+        LOG.info("claude CLI 权限参数探测：--permission-prompts=" + supportsPermissionPrompts
+                + "，--permission-mode=" + supportsPermissionMode);
+    }
+
+    /** 跑一次 claude --help，返回帮助文本；失败返回空串（按都不支持处理）。 */
+    private String cliHelp() {
+        List<String> cmd = new ArrayList<>(cfg.claudeBin);
+        cmd.add("--help");
+        try {
+            ProcessBuilder pb = new ProcessBuilder(cmd);
+            pb.directory(cfg.claudeCwd.toFile());
+            pb.environment().clear();
+            pb.environment().putAll(env);
+            Process proc = pb.start();
+            proc.getOutputStream().close();
+            String out = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            String err = new String(proc.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+            proc.waitFor(10, TimeUnit.SECONDS);
+            return out + "\n" + err;
+        } catch (Exception e) {
+            LOG.warning("无法探测 claude CLI 参数（claude --help 失败），将按 --permission-mode 处理：" + e);
+            return "";
         }
     }
 
@@ -57,8 +89,16 @@ public final class ClaudeRunner {
         cmd.add("-p");
         cmd.add("--output-format");
         cmd.add("json");
-        cmd.add("--permission-prompts");
-        cmd.add("none");
+        // 新版 claude 用 --permission-prompts none；旧版（2.1.x）没有它、只有 --permission-mode。
+        // 两个参数各自按探测结果传，只传受支持的，避免 unknown option。
+        if (supportsPermissionPrompts) {
+            cmd.add("--permission-prompts");
+            cmd.add("none");
+        }
+        if (supportsPermissionMode && !cfg.claudePermissionMode.isEmpty()) {
+            cmd.add("--permission-mode");
+            cmd.add(cfg.claudePermissionMode);
+        }
         if (resumeSid != null && !resumeSid.isEmpty()) {
             cmd.add("--resume");
             cmd.add(resumeSid);
@@ -66,10 +106,6 @@ public final class ClaudeRunner {
         if (!cfg.claudeModel.isEmpty()) {
             cmd.add("--model");
             cmd.add(cfg.claudeModel);
-        }
-        if (!cfg.claudePermissionMode.isEmpty()) {
-            cmd.add("--permission-mode");
-            cmd.add(cfg.claudePermissionMode);
         }
         if (!cfg.claudeAllowedTools.isEmpty()) {
             cmd.add("--allowedTools");

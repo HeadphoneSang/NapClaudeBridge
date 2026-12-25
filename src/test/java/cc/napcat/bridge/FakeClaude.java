@@ -14,13 +14,22 @@ import java.util.UUID;
 /**
  * 测试用的假 Claude Code：从 stdin 读 prompt，输出和 `claude -p --output-format json` 同形状的 JSON。
  * 用法（作为 claude.bin 的命令前缀）：java -cp <test-classes> cc.napcat.bridge.FakeClaude --fake-log <文件>
+ * 另外支持 --help：打印一份模拟的帮助文本（含 --permission-prompts / --permission-mode），
+ * 供 ClaudeRunner 启动时的参数探测使用，探测调用不写 fake-log。
  */
 public final class FakeClaude {
 
     public static void main(String[] args) throws Exception {
         PrintStream out = new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8);
-        String prompt = new String(System.in.readAllBytes(), StandardCharsets.UTF_8);
         List<String> argv = Arrays.asList(args);
+        if (argv.contains("--help")) {
+            out.println("Usage: claude [options] [command] [prompt]");
+            out.println("Options:");
+            out.println("  --permission-mode <mode>       Permission mode for the session");
+            out.println("  --permission-prompts <mode>    Permission prompts mode for the session");
+            return;
+        }
+        String prompt = new String(System.in.readAllBytes(), StandardCharsets.UTF_8);
 
         String logPath = optionValue(argv, "--fake-log");
         if (logPath != null) {
