@@ -251,3 +251,4 @@ mvn test
 ```
 
 测试用假的 NapCat（HTTP 服务器 + WebSocket 服务器）和假的 `ClaudeRunner` 子进程（`FakeClaude`），覆盖：消息解析、白名单、群 @、会话续接、`/reset` 等命令、长消息分段、失效会话自动新建、HTTP token 校验、HTTP 与 WS 两种模式端到端，不消耗 Claude 额度。
+# NapClaudeBridge
