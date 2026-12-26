@@ -40,14 +40,14 @@ class BridgeTest {
                 {"post_type":"message","message_type":"private","sub_type":"friend","self_id":99999,
                  "user_id":12345,"message":[{"type":"text","data":{"text":"你好"}}],
                  "sender":{"nickname":"小明","card":""}}""");
-        MessageParser.IncomingMessage msg = MessageParser.extractMessage(ev);
+        IncomingMessage msg = MessageParser.extractMessage(ev);
         assertNotNull(msg);
         assertEquals("private", msg.kind());
         assertEquals(12345L, msg.userId());
         assertEquals("你好", msg.text());
         assertEquals("private:12345", msg.convKey());
         assertFalse(msg.mentionsSelf());
-        assertTrue(MessageParser.buildPrompt(msg, msg.text()).contains("小明"));
+        assertTrue(ConversationService.buildPrompt(msg, msg.text()).contains("小明"));
     }
 
     @Test
@@ -59,7 +59,7 @@ class BridgeTest {
                             {"type":"text","data":{"text":" 帮我看下"}},
                             {"type":"image","data":{"file":"a.jpg"}}],
                  "sender":{"nickname":"小明","card":"群名片"}}""");
-        MessageParser.IncomingMessage msg = MessageParser.extractMessage(ev);
+        IncomingMessage msg = MessageParser.extractMessage(ev);
         assertNotNull(msg);
         assertTrue(msg.mentionsSelf());
         assertEquals(555L, msg.groupId());
@@ -74,7 +74,7 @@ class BridgeTest {
         JsonNode ev = MAPPER.readTree("""
                 {"post_type":"message","message_type":"group","self_id":99999,"group_id":555,"user_id":12345,
                  "message":"[CQ:at,qq=99999] 你好&#44;世界[CQ:image,file=x.png]"}""");
-        MessageParser.IncomingMessage msg = MessageParser.extractMessage(ev);
+        IncomingMessage msg = MessageParser.extractMessage(ev);
         assertNotNull(msg);
         assertTrue(msg.mentionsSelf());
         assertEquals("你好,世界[图片]", msg.text());
@@ -96,7 +96,7 @@ class BridgeTest {
         JsonNode atOnly = MAPPER.readTree("""
                 {"post_type":"message","message_type":"group","self_id":99999,"group_id":555,"user_id":12345,
                  "message":[{"type":"at","data":{"qq":"99999"}}]}""");
-        MessageParser.IncomingMessage msg = MessageParser.extractMessage(atOnly);
+        IncomingMessage msg = MessageParser.extractMessage(atOnly);
         assertNotNull(msg);
         assertTrue(msg.mentionsSelf());
         assertEquals(SELF_ID, msg.selfId());
@@ -105,11 +105,11 @@ class BridgeTest {
 
     @Test
     void splitText() {
-        assertTrue(MessageParser.splitText("", 10).isEmpty());
-        assertEquals(List.of("短消息"), MessageParser.splitText("短消息", 10));
+        assertTrue(ReplyService.splitText("", 10).isEmpty());
+        assertEquals(List.of("短消息"), ReplyService.splitText("短消息", 10));
 
         String longLine = "a".repeat(25);
-        List<String> chunks = MessageParser.splitText(longLine, 10);
+        List<String> chunks = ReplyService.splitText(longLine, 10);
         assertEquals(List.of(10, 10, 5), chunks.stream().map(String::length).toList());
         assertEquals(longLine, String.join("", chunks));
 
@@ -121,18 +121,18 @@ class BridgeTest {
             sb.append("第").append(i).append("行内容");
         }
         String text = sb.toString();
-        List<String> chunks2 = MessageParser.splitText(text, 30);
+        List<String> chunks2 = ReplyService.splitText(text, 30);
         assertTrue(chunks2.stream().allMatch(c -> c.length() <= 30));
         assertEquals(text.replace("\n", ""), String.join("", chunks2).replace("\n", ""));
     }
 
     @Test
     void commandAliases() {
-        assertEquals("reset", MessageParser.commandOf("/reset"));
-        assertEquals("reset", MessageParser.commandOf("/重置"));
-        assertEquals("help", MessageParser.commandOf("/帮助"));
-        assertNull(MessageParser.commandOf("/reset 数据库"));
-        assertNull(MessageParser.commandOf("普通消息"));
+        assertEquals("reset", Commands.commandOf("/reset"));
+        assertEquals("reset", Commands.commandOf("/重置"));
+        assertEquals("help", Commands.commandOf("/帮助"));
+        assertNull(Commands.commandOf("/reset 数据库"));
+        assertNull(Commands.commandOf("普通消息"));
     }
 
     // ------------------------------------------------------------------ //

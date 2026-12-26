@@ -26,7 +26,7 @@ import java.util.logging.Logger;
  * 权限参数在不同 claude 版本里名称不同：新版是 --permission-prompts，旧版（如 2.1.x）只有 --permission-mode。
  * 构造时跑一次 claude --help 探测本机支持哪些，只传受支持的，避免 unknown option。
  */
-public final class ClaudeRunner {
+public final class ClaudeRunner implements ChatClient {
 
     private static final Logger LOG = Logger.getLogger("bridge");
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -40,9 +40,6 @@ public final class ClaudeRunner {
             "CLAUDE_CODE_SESSION_ATTENDED",
             "CLAUDE_CODE_MESSAGING_SOCKET",
     };
-
-    public record Result(boolean ok, String text, String sessionId, boolean resumeFailed) {
-    }
 
     private final Config cfg;
     private final Map<String, String> env = new HashMap<>();
@@ -127,6 +124,7 @@ public final class ClaudeRunner {
         return cmd;
     }
 
+    @Override
     public Result run(String prompt, String sessionId) {
         if (sessionId != null && !sessionId.isEmpty()) {
             Result result = invoke(prompt, sessionId);
@@ -243,12 +241,12 @@ public final class ClaudeRunner {
         if (errText.isEmpty()) {
             errText = "exit code " + rc;
         }
-        errText = truncate(errText, 1000);
+        errText = TextUtils.truncate(errText, 1000);
         String lowered = errText.toLowerCase(Locale.ROOT);
         boolean resumeFailed = resumeSid != null && rc != 0
                 && (lowered.contains("no conversation found") || lowered.contains("session id"));
         LOG.warning(String.format(Locale.ROOT, "Claude Code 调用失败（rc=%d，用时 %.1fs）：%s",
-                rc, elapsed, truncate(errText, 300)));
+                rc, elapsed, TextUtils.truncate(errText, 300)));
         return new Result(false, errText, null, resumeFailed);
     }
 
@@ -305,12 +303,5 @@ public final class ClaudeRunner {
             return "?";
         }
         return sid.length() <= 8 ? sid : sid.substring(0, 8);
-    }
-
-    static String truncate(String s, int max) {
-        if (s == null) {
-            return "";
-        }
-        return s.length() <= max ? s : s.substring(0, max);
     }
 }

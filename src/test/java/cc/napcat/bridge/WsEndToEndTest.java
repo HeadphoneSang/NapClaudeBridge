@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 
 import static cc.napcat.bridge.BridgeTestSupport.MAPPER;
 import static cc.napcat.bridge.BridgeTestSupport.fwd;
@@ -137,10 +136,9 @@ class WsEndToEndTest {
         Files.writeString(cfgPath, toProps(p), StandardCharsets.UTF_8);
         Config cfg = Config.load(cfgPath);
 
-        AtomicReference<Dispatcher> holder = new AtomicReference<>();
-        WebSocketMessenger ws = new WebSocketMessenger(cfg.wsUrl, cfg.wsToken, ev -> holder.get().submit(ev));
-        holder.set(new Dispatcher(cfg, new ClaudeRunner(cfg), ws, new SessionStore(cfg.sessionsFile)));
-        Thread clientThread = Thread.ofVirtual().name("ws-client").start(ws::runForever);
+        WebSocketMessenger ws = new WebSocketMessenger(cfg.wsUrl, cfg.wsToken);
+        Dispatcher dispatcher = new Dispatcher(cfg, new ClaudeRunner(cfg), ws, new SessionStore(cfg.sessionsFile));
+        Thread clientThread = Thread.ofVirtual().name("ws-client").start(() -> ws.runForever(dispatcher::submit));
         try {
             List<JsonNode> got = fake.waitForReceived(1, 25);
             JsonNode action = got.get(0);

@@ -31,17 +31,15 @@ public final class WebSocketMessenger implements Messenger {
 
     private final URI uri;
     private final String token;
-    private final Consumer<JsonNode> onEvent;
     private final Map<String, CompletableFuture<JsonNode>> pending = new ConcurrentHashMap<>();
     private final AtomicBoolean running = new AtomicBoolean(true);
 
     private volatile WebSocketClient client;
     private volatile boolean connected = false;
 
-    public WebSocketMessenger(String url, String token, Consumer<JsonNode> onEvent) {
+    public WebSocketMessenger(String url, String token) {
         this.uri = URI.create(url);
         this.token = token == null ? "" : token;
-        this.onEvent = onEvent;
     }
 
     @Override
@@ -51,19 +49,12 @@ public final class WebSocketMessenger implements Messenger {
             LOG.severe("NapCat WebSocket 未连接，无法发送消息");
             return false;
         }
-        String action = kind.equals("private") ? "send_private_msg" : "send_group_msg";
-        ObjectNode params = MAPPER.createObjectNode();
-        if (kind.equals("private")) {
-            params.put("user_id", targetId);
-        } else {
-            params.put("group_id", targetId);
-        }
-        params.put("message", text);
+        OneBotAction action = OneBotAction.sendText(kind, targetId, text);
 
         String echo = UUID.randomUUID().toString().replace("-", "");
         ObjectNode payload = MAPPER.createObjectNode();
-        payload.put("action", action);
-        payload.set("params", params);
+        payload.put("action", action.name());
+        payload.set("params", action.params());
         payload.put("echo", echo);
 
         CompletableFuture<JsonNode> future = new CompletableFuture<>();
@@ -71,25 +62,25 @@ public final class WebSocketMessenger implements Messenger {
         try {
             c.send(MAPPER.writeValueAsString(payload));
             JsonNode resp = future.get(30, TimeUnit.SECONDS);
-            if (resp == null || !resp.isObject() || !HttpMessenger.isOk(resp)) {
-                LOG.severe("WS 调用 " + action + " 返回失败：" + ClaudeRunner.truncate(String.valueOf(resp), 300));
+            if (!OneBotAction.isOk(resp)) {
+                LOG.severe("WS 调用 " + action.name() + " 返回失败：" + TextUtils.truncate(String.valueOf(resp), 300));
                 return false;
             }
             return true;
         } catch (Exception e) {
-            LOG.severe("WS 调用 " + action + " 失败：" + e);
+            LOG.severe("WS 调用 " + action.name() + " 失败：" + e);
             return false;
         } finally {
             pending.remove(echo);
         }
     }
 
-    private void handleRaw(String raw) {
+    private void handleRaw(String raw, Consumer<JsonNode> onEvent) {
         JsonNode node;
         try {
             node = MAPPER.readTree(raw);
         } catch (Exception e) {
-            LOG.warning("无法解析 WS 消息：" + ClaudeRunner.truncate(raw, 200));
+            LOG.warning("无法解析 WS 消息：" + TextUtils.truncate(raw, 200));
             return;
         }
         if (node == null || !node.isObject()) {
@@ -129,7 +120,7 @@ public final class WebSocketMessenger implements Messenger {
     }
 
     /** 主循环：连接 -> 等断开 -> 退避重连。阻塞当前线程。 */
-    public void runForever() {
+    public void runForever(Consumer<JsonNode> onEvent) {
         double backoff = 1.0;
         while (running.get()) {
             CountDownLatch closed = new CountDownLatch(1);
@@ -153,7 +144,7 @@ public final class WebSocketMessenger implements Messenger {
 
                 @Override
                 public void onMessage(String message) {
-                    handleRaw(message);
+                    handleRaw(message, onEvent);
                 }
 
                 @Override

@@ -10,7 +10,6 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.*;
 
 /**
@@ -99,15 +98,9 @@ public final class Main {
         }
 
         // mode == "ws"
-        AtomicReference<Dispatcher> holder = new AtomicReference<>();
-        WebSocketMessenger ws = new WebSocketMessenger(cfg.wsUrl, cfg.wsToken, event -> {
-            Dispatcher dispatcher = holder.get();
-            if (dispatcher != null) {
-                dispatcher.submit(event);
-            }
-        });
-        holder.set(new Dispatcher(cfg, runner, ws, sessions));
-        ws.runForever();
+        WebSocketMessenger ws = new WebSocketMessenger(cfg.wsUrl, cfg.wsToken);
+        Dispatcher dispatcher = new Dispatcher(cfg, runner, ws, sessions);
+        ws.runForever(dispatcher::submit);
         return 0;
     }
 

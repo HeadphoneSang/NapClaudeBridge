@@ -398,7 +398,8 @@ class HttpEndToEndTests(unittest.TestCase):
             self.assertEqual(json.loads(r.read())["status"], "ok")
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             self.post_event(private_event(10001, "hi"), token="wrong")
-        self.assertEqual(ctx.exception.code, 401)
+        with ctx.exception as response:
+            self.assertEqual(response.code, 401)
         self.assertEqual(self.fake_napcat.count(), 0)
 
     def test_private_reply_and_session_resume(self):

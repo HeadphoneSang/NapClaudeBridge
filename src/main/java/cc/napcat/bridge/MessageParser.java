@@ -2,69 +2,16 @@ package cc.napcat.bridge;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * OneBot 11 事件解析、触发词/命令解析、长文本分段、prompt 组装。
+ * 将 OneBot 11 数组和 CQ 码事件转换为统一消息。
  */
 public final class MessageParser {
 
     private MessageParser() {
-    }
-
-    public static final String HELP_TEXT =
-            "可用命令（整条消息只发命令本身）：\n"
-                    + "/reset 或 /重置 —— 清空当前会话上下文，重新开始\n"
-                    + "/help 或 /帮助 —— 显示本帮助\n"
-                    + "/ping —— 检查机器人是否在线\n"
-                    + "/id —— 查看自己的 QQ 号和当前会话标识\n"
-                    + "其他消息会交给 Claude Code 处理。";
-
-    public static final Map<String, String> COMMAND_ALIASES = Map.ofEntries(
-            Map.entry("/reset", "reset"),
-            Map.entry("/new", "reset"),
-            Map.entry("/重置", "reset"),
-            Map.entry("/新会话", "reset"),
-            Map.entry("/清空上下文", "reset"),
-            Map.entry("/help", "help"),
-            Map.entry("/帮助", "help"),
-            Map.entry("/ping", "ping"),
-            Map.entry("/id", "id")
-    );
-
-    public record IncomingMessage(
-            String kind,        // "private" | "group"
-            long userId,
-            Long groupId,
-            long selfId,
-            String nickname,
-            String card,
-            String text,
-            boolean mentionsSelf,
-            Long messageId
-    ) {
-        public String convKey() {
-            return kind.equals("private") ? "private:" + userId : "group:" + groupId;
-        }
-
-        public String senderName() {
-            if (card != null && !card.isEmpty()) {
-                return card;
-            }
-            if (nickname != null && !nickname.isEmpty()) {
-                return nickname;
-            }
-            return Long.toString(userId);
-        }
-
-        public long replyTarget() {
-            return kind.equals("private") ? userId : (groupId == null ? 0L : groupId);
-        }
     }
 
     private record Extraction(String text, boolean mentionsSelf) {
@@ -247,64 +194,4 @@ public final class MessageParser {
                 .replace("&#44;", ",");
     }
 
-    /** 把长回复按长度分段，尽量在换行处切。 */
-    public static List<String> splitText(String text, int limit) {
-        List<String> chunks = new ArrayList<>();
-        if (text == null) {
-            return chunks;
-        }
-        String remaining = text.strip();
-        if (remaining.isEmpty()) {
-            return chunks;
-        }
-        if (limit <= 0 || remaining.length() <= limit) {
-            chunks.add(remaining);
-            return chunks;
-        }
-        while (remaining.length() > limit) {
-            int cut = remaining.lastIndexOf('\n', limit);
-            if (cut <= 0) {
-                cut = limit;
-            }
-            String chunk = stripTrailingNewlines(remaining.substring(0, cut));
-            if (!chunk.isBlank()) {
-                chunks.add(chunk);
-            }
-            remaining = stripLeadingNewlines(remaining.substring(cut));
-        }
-        if (!remaining.isBlank()) {
-            chunks.add(remaining.strip());
-        }
-        return chunks;
-    }
-
-    private static String stripLeadingNewlines(String s) {
-        int i = 0;
-        while (i < s.length() && s.charAt(i) == '\n') {
-            i++;
-        }
-        return s.substring(i);
-    }
-
-    private static String stripTrailingNewlines(String s) {
-        int end = s.length();
-        while (end > 0 && s.charAt(end - 1) == '\n') {
-            end--;
-        }
-        return s.substring(0, end);
-    }
-
-    public static String buildPrompt(IncomingMessage msg, String text) {
-        String header;
-        if (msg.kind().equals("private")) {
-            header = "[QQ私聊] 发送者：" + msg.senderName() + "（QQ " + msg.userId() + "）";
-        } else {
-            header = "[QQ群聊] 群号：" + msg.groupId() + "，发送者：" + msg.senderName() + "（QQ " + msg.userId() + "）";
-        }
-        return header + "\n" + text;
-    }
-
-    public static String commandOf(String text) {
-        return COMMAND_ALIASES.get(text.strip().toLowerCase(Locale.ROOT));
-    }
 }
