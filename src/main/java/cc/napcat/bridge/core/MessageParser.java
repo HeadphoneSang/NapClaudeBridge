@@ -1,5 +1,6 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.core;
 
+import cc.napcat.bridge.model.IncomingMessage;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.util.Map;

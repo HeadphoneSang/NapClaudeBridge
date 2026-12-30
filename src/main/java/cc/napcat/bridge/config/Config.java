@@ -1,4 +1,4 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.config;
 
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -59,7 +59,7 @@ public final class Config {
     private Config(Properties p, Path configPath) throws ConfigException {
         Path base = configPath.toAbsolutePath().getParent();
 
-        this.mode = str(p, "bridge.mode", "http").toLowerCase(Locale.ROOT);
+        this.mode = str(p, "bridge.mode", "http").toLowerCase(Locale.ROOT);  //  在这里继续读
         this.httpHost = str(p, "bridge.http.host", "127.0.0.1");
         this.httpPort = integer(p, "bridge.http.port", 8765);
         this.httpPath = str(p, "bridge.http.path", "/napcat");

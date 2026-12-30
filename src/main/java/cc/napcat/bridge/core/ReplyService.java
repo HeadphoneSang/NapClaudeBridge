@@ -1,4 +1,8 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.core;
+
+import cc.napcat.bridge.config.Config;
+import cc.napcat.bridge.messenger.Messenger;
+import cc.napcat.bridge.model.IncomingMessage;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -7,7 +11,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
-final class ReplyService {
+public final class ReplyService {
     private static final Logger LOG = Logger.getLogger("bridge");
     private final Config cfg;
     private final Messenger messenger;
@@ -17,7 +21,7 @@ final class ReplyService {
         return t;
     });
 
-    ReplyService(Config cfg, Messenger messenger) {
+    public ReplyService(Config cfg, Messenger messenger) {
         this.cfg = cfg;
         this.messenger = messenger;
     }
@@ -58,7 +62,7 @@ final class ReplyService {
     }
 
     /** 把长回复按长度分段，尽量在换行处切。 */
-    static List<String> splitText(String text, int limit) {
+    public static List<String> splitText(String text, int limit) {
         List<String> chunks = new ArrayList<>();
         if (text == null) {
             return chunks;

@@ -105,7 +105,7 @@ java -jar target/cc-napcat.jar --config data/local.properties
 
 ## 从哪里读代码
 
-Java 源码位于 [cc.napcat.bridge](src/main/java/cc/napcat/bridge)。从 [Main.java](src/main/java/cc/napcat/bridge/Main.java) 看组件装配，从 [Dispatcher.java](src/main/java/cc/napcat/bridge/Dispatcher.java) 看单条消息的处理过程。
+Java 源码位于 [cc.napcat.bridge](src/main/java/cc/napcat/bridge)，按职责分成 `config`/`model`/`core`/`messenger`/`claude`/`util` 六个子包（入口 `Main.java` 留在根包）。从 [Main.java](src/main/java/cc/napcat/bridge/Main.java) 看组件装配，从 [Dispatcher.java](src/main/java/cc/napcat/bridge/core/Dispatcher.java) 看单条消息的处理过程。
 
 ```text
 WebhookServer / WebSocketMessenger

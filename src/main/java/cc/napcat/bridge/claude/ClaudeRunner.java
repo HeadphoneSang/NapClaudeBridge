@@ -1,5 +1,7 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.claude;
 
+import cc.napcat.bridge.config.Config;
+import cc.napcat.bridge.util.TextUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 

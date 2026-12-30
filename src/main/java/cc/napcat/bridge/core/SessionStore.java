@@ -1,4 +1,4 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.core;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;

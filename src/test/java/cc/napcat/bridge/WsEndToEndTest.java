@@ -1,5 +1,11 @@
 package cc.napcat.bridge;
 
+import cc.napcat.bridge.claude.ClaudeRunner;
+import cc.napcat.bridge.config.Config;
+import cc.napcat.bridge.core.Dispatcher;
+import cc.napcat.bridge.core.SessionStore;
+import cc.napcat.bridge.messenger.Messenger;
+import cc.napcat.bridge.messenger.WebSocketMessenger;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.java_websocket.WebSocket;

@@ -1,4 +1,4 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.model;
 
 public record IncomingMessage(
         String kind,        // "private" | "group"

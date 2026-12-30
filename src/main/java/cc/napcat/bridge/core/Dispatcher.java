@@ -1,5 +1,9 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.core;
 
+import cc.napcat.bridge.claude.ChatClient;
+import cc.napcat.bridge.config.Config;
+import cc.napcat.bridge.messenger.Messenger;
+import cc.napcat.bridge.model.IncomingMessage;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.util.concurrent.ConcurrentHashMap;

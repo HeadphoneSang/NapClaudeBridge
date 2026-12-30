@@ -1,5 +1,10 @@
 package cc.napcat.bridge;
 
+import cc.napcat.bridge.core.Commands;
+import cc.napcat.bridge.core.ConversationService;
+import cc.napcat.bridge.core.MessageParser;
+import cc.napcat.bridge.core.ReplyService;
+import cc.napcat.bridge.model.IncomingMessage;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

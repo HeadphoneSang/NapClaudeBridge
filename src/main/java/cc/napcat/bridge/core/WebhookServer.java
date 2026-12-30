@@ -1,5 +1,6 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.core;
 
+import cc.napcat.bridge.config.Config;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;

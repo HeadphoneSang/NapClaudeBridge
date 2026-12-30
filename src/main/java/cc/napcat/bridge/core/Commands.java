@@ -1,9 +1,11 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.core;
+
+import cc.napcat.bridge.model.IncomingMessage;
 
 import java.util.Locale;
 import java.util.Map;
 
-final class Commands {
+public final class Commands {
     private static final String HELP_TEXT =
             "可用命令（整条消息只发命令本身）：\n"
                     + "/reset 或 /重置 —— 清空当前会话上下文，重新开始\n"
@@ -27,7 +29,7 @@ final class Commands {
     private Commands() {
     }
 
-    static String commandOf(String text) {
+    public static String commandOf(String text) {
         return COMMAND_ALIASES.get(text.strip().toLowerCase(Locale.ROOT));
     }
 

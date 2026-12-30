@@ -1,5 +1,7 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.messenger;
 
+import cc.napcat.bridge.model.OneBotAction;
+import cc.napcat.bridge.util.TextUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;

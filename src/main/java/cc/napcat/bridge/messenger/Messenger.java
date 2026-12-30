@@ -1,4 +1,4 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.messenger;
 
 /**
  * 回复消息的出口。实现：HttpMessenger（NapCat HTTP 服务器）、WebSocketMessenger（NapCat WebSocket 服务器）。

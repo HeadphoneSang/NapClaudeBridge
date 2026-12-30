@@ -1,20 +1,24 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.core;
+
+import cc.napcat.bridge.claude.ChatClient;
+import cc.napcat.bridge.model.IncomingMessage;
+import cc.napcat.bridge.util.TextUtils;
 
 import java.util.logging.Logger;
 
-final class ConversationService {
+public final class ConversationService {
     private static final Logger LOG = Logger.getLogger("bridge");
     private final ChatClient client;
     private final SessionStore sessions;
     private final ReplyService replies;
 
-    ConversationService(ChatClient client, SessionStore sessions, ReplyService replies) {
+    public ConversationService(ChatClient client, SessionStore sessions, ReplyService replies) {
         this.client = client;
         this.sessions = sessions;
         this.replies = replies;
     }
 
-    void handle(IncomingMessage msg, String text) {
+    public void handle(IncomingMessage msg, String text) {
         try {
             String commandReply = Commands.execute(msg, text, sessions);
             replies.reply(msg, commandReply != null ? commandReply : chat(msg, text));
@@ -46,7 +50,7 @@ final class ConversationService {
         return result.text();
     }
 
-    static String buildPrompt(IncomingMessage msg, String text) {
+    public static String buildPrompt(IncomingMessage msg, String text) {
         String header;
         if (msg.kind().equals("private")) {
             header = "[QQ私聊] 发送者：" + msg.senderName() + "（QQ " + msg.userId() + "）";

@@ -1,5 +1,12 @@
 package cc.napcat.bridge;
 
+import cc.napcat.bridge.claude.ChatClient;
+import cc.napcat.bridge.config.Config;
+import cc.napcat.bridge.core.ConversationService;
+import cc.napcat.bridge.core.MessageParser;
+import cc.napcat.bridge.core.ReplyService;
+import cc.napcat.bridge.core.SessionStore;
+import cc.napcat.bridge.model.IncomingMessage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

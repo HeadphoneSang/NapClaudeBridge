@@ -1,10 +1,10 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.util;
 
-final class TextUtils {
+public final class TextUtils {
     private TextUtils() {
     }
 
-    static String truncate(String s, int max) {
+    public static String truncate(String s, int max) {
         if (s == null) {
             return "";
         }

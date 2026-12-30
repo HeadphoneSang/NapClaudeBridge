@@ -1,4 +1,4 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.util;
 
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -15,7 +15,7 @@ import java.util.logging.LogRecord;
  * 按大小轮转的 UTF-8 文件日志：写 logs/bridge.log，超过上限后轮转为 bridge.log.1、bridge.log.2 …
  * （java.util.logging 自带的 FileHandler 会写成 bridge.log.0 并留下 .lck 文件，不太直观，所以自己写一个。）
  */
-final class RotatingFileHandler extends Handler {
+public final class RotatingFileHandler extends Handler {
 
     private final Path file;
     private final long maxBytes;
@@ -23,7 +23,7 @@ final class RotatingFileHandler extends Handler {
     private OutputStream out;
     private long size;
 
-    RotatingFileHandler(Path file, long maxBytes, int backups, Formatter formatter) throws IOException {
+    public RotatingFileHandler(Path file, long maxBytes, int backups, Formatter formatter) throws IOException {
         this.file = file;
         this.maxBytes = maxBytes;
         this.backups = Math.max(0, backups);

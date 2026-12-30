@@ -1,4 +1,7 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.core;
+
+import cc.napcat.bridge.config.Config;
+import cc.napcat.bridge.model.IncomingMessage;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;

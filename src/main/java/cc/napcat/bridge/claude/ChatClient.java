@@ -1,4 +1,4 @@
-package cc.napcat.bridge;
+package cc.napcat.bridge.claude;
 
 @FunctionalInterface
 public interface ChatClient {
