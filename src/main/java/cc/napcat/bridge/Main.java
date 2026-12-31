@@ -86,22 +86,26 @@ public final class Main {
             WebhookServer server;
             try {
                 server = new WebhookServer(cfg, dispatcher);
+                server.start();
             } catch (IOException e) {
+                messenger.close();
                 LOG.severe("无法监听 " + cfg.httpHost + ":" + cfg.httpPort + "：" + e.getMessage()
                         + "（端口被占用？改 config.properties 的 bridge.http.port）");
                 return 1;
             }
-            server.start();
             LOG.info("HTTP 上报服务已监听 http://" + cfg.httpHost + ":" + server.port() + cfg.httpPath
                     + "（NapCat「HTTP客户端」的 URL 填这个），回复 API：" + cfg.napcatApiUrl);
-            // HttpServer 的线程都是守护线程，这里挡住主线程直到进程被终止（Ctrl+C）
-            Object forever = new Object();
-            synchronized (forever) {
-                try {
-                    forever.wait();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+            Runnable shutdown = () -> {
+                server.stop();
+                messenger.close();
+            };
+            Runtime.getRuntime().addShutdownHook(new Thread(shutdown));
+            try {
+                server.awaitClose();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                shutdown.run();
             }
             return 0;
         }
@@ -109,6 +113,7 @@ public final class Main {
         // mode == "ws"
         WebSocketMessenger ws = new WebSocketMessenger(cfg.wsUrl, cfg.wsToken);
         Dispatcher dispatcher = new Dispatcher(cfg, runner, ws, sessions);
+        Runtime.getRuntime().addShutdownHook(new Thread(ws::close));
         ws.runForever(dispatcher::submit);
         return 0;
     }

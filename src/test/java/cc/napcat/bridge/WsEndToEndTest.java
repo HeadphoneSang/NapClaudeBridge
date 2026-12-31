@@ -107,6 +107,28 @@ class WsEndToEndTest {
     }
 
     @Test
+    void reconnectsAndStops() throws Exception {
+        var fake = new FakeNapCatWs();
+        fake.start();
+        assertTrue(fake.started.await(5, TimeUnit.SECONDS));
+        var ws = new WebSocketMessenger("ws://127.0.0.1:" + fake.getPort(), "secret");
+        var events = new java.util.concurrent.LinkedBlockingQueue<JsonNode>();
+        var thread = Thread.startVirtualThread(() -> ws.runForever(events::add));
+        try {
+            assertTrue(events.poll(5, TimeUnit.SECONDS) != null);
+            fake.getConnections().iterator().next().close();
+            assertTrue(events.poll(6, TimeUnit.SECONDS) != null);
+            assertEquals(List.of("Bearer secret", "Bearer secret"), fake.authSeen);
+            assertTrue(ws.sendText("private", 10001, "重连成功"));
+        } finally {
+            ws.close();
+            thread.join(5000);
+            fake.stop(1000);
+        }
+        assertFalse(thread.isAlive());
+    }
+
+    @Test
     void wsEventThenAction(@TempDir Path tmp) throws Exception {
         FakeNapCatWs fake = new FakeNapCatWs();
         fake.start();

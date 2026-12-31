@@ -22,7 +22,7 @@ cc-napcat 是一个 **QQ ⇄ Claude Code 桥接程序**：NapCat（OneBot 11 协
     │   ├── config/                   # Config
     │   ├── model/                    # IncomingMessage、OneBotAction
     │   ├── core/                     # Dispatcher、ConversationService、Commands、AccessPolicy、ReplyService、SessionStore、MessageParser、WebhookServer
-    │   ├── messenger/                # Messenger、HttpMessenger、WebSocketMessenger
+    │   ├── messenger/                # Messenger、NettyClient、HttpMessenger、WebSocketMessenger
     │   ├── claude/                   # ChatClient、ClaudeRunner
     │   └── util/                     # TextUtils、RotatingFileHandler
     └── test/java/cc/napcat/bridge/   # 5 个测试文件：JUnit 5 + 模拟 NapCat / 模拟 Claude CLI
@@ -52,7 +52,7 @@ cc-napcat 是一个 **QQ ⇄ Claude Code 桥接程序**：NapCat（OneBot 11 协
 | `model.OneBotAction`（record） | 两种 `Messenger` 实现共享的 OneBot 动作构造（`send_private_msg`/`send_group_msg`）与回执判定（`status=ok/async` 或 `retcode∈{0,1}`） |
 | `messenger.HttpMessenger`（实现 `Messenger`） | HTTP 模式出站：`POST <napcat.api.url>/send_private_msg|send_group_msg`，可选 Bearer token |
 | `messenger.WebSocketMessenger`（实现 `Messenger`） | WS 模式入站+出站同一条连接：收 `post_type` 事件回调 `onEvent`；发送时带 `echo` 并用 `CompletableFuture` 匹配回执；断线指数退避重连（1s → 30s） |
-| `core.WebhookServer` | HTTP 模式入站：`POST /napcat`（路径、token 校验、8MB 限制，立即回 200 后异步处理）、`GET /health` 健康检查；虚拟线程执行器 |
+| `core.WebhookServer` | HTTP 模式入站：`POST /napcat`（路径、token 校验、8MB 限制，立即回 200 后异步处理）、`GET /health` 健康检查；Netty ServerBootstrap 与 EventLoop |
 | `util.RotatingFileHandler` | 自研轮转日志 Handler：UTF-8、`bridge.log` 按 5MB 轮转保留 3 份（替代默认 `FileHandler` 的 `.0` 命名和 `.lck` 文件） |
 | `util.TextUtils` | 文本截断小工具 |
 
@@ -177,7 +177,7 @@ cc-napcat 是一个 **QQ ⇄ Claude Code 桥接程序**：NapCat（OneBot 11 协
                      ├─► [ClaudeRunner]       构造时探测 claude CLI；清除嵌套会话环境变量
                      │
                      ├─ mode=http ──► [HttpMessenger] + [Dispatcher] + [WebhookServer]（监听 8765）
-                     │                 主线程 wait 阻塞（HttpServer 线程是守护线程）
+                     │                 主线程等待 Netty 服务端 Channel 关闭
                      └─ mode=ws   ──► [WebSocketMessenger] + [Dispatcher] + runForever(dispatcher::submit)
 ```
 

@@ -196,6 +196,7 @@ final class BridgeTestSupport {
         final Path fakeLog;
         final Config cfg;
         final SessionStore sessions;
+        final HttpMessenger messenger;
         final WebhookServer server;
         final int port;
 
@@ -251,7 +252,7 @@ final class BridgeTestSupport {
             this.cfg = Config.load(cfgPath);
             this.sessions = new SessionStore(cfg.sessionsFile);
             ClaudeRunner runner = new ClaudeRunner(cfg);
-            HttpMessenger messenger = new HttpMessenger(cfg.napcatApiUrl, cfg.napcatToken);
+            messenger = new HttpMessenger(cfg.napcatApiUrl, cfg.napcatToken);
             Dispatcher dispatcher = new Dispatcher(cfg, runner, messenger, sessions);
             this.server = new WebhookServer(cfg, dispatcher);
             this.server.start();
@@ -311,6 +312,7 @@ final class BridgeTestSupport {
         @Override
         public void close() {
             server.stop();
+            messenger.close();
             fakeNapcat.close();
         }
     }

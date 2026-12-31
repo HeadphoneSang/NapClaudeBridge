@@ -177,6 +177,16 @@ class BridgeTest {
     }
 
     @Test
+    void oversizedWebhookRejectedBeforeUpload() throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + harness.port + "/napcat"))
+                .header("Authorization", "Bearer hook-secret").expectContinue(true)
+                .timeout(java.time.Duration.ofSeconds(5))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[8 * 1024 * 1024 + 1])).build();
+        assertEquals(413, BridgeTestSupport.HTTP.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+        assertEquals(0, harness.fakeNapcat.count());
+    }
+
+    @Test
     void authAndHealth() throws Exception {
         HttpResponse<String> health = BridgeTestSupport.HTTP.send(
                 HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + harness.port + "/health")).GET().build(),

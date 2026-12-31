@@ -24,8 +24,9 @@
 | 依赖 | 版本 | 用在哪些类 | 作用 |
 | --- | --- | --- | --- |
 | `com.fasterxml.jackson.core:jackson-databind` | 2.23.1 | `MessageParser`、`Dispatcher`、`ClaudeRunner`、`SessionStore`、`WebSocketMessenger`、`HttpMessenger`、`WebhookServer`、`OneBotAction` | 解析 OneBot 事件 JSON（`JsonNode`/`ObjectNode`）；解析 `claude -p --output-format json` 输出；读写 `sessions.json`；构造 WS 动作报文 |
-| `org.java-websocket:Java-WebSocket` | 1.6.1 | `WebSocketMessenger` | WS 模式客户端：连接 NapCat WebSocket 服务器、接收事件、发送动作并匹配 echo 回执、断线重连（`Draft_6455`，连接超时 10s） |
-| `org.slf4j:slf4j-nop` | 2.0.20 | —（全局） | 空实现，屏蔽 Java-WebSocket 的 SLF4J 绑定告警；项目日志统一走 `java.util.logging` |
+| `io.netty:netty-codec-http` | 4.1.142.Final | `NettyClient`、`WebSocketMessenger`、`HttpMessenger`、`WebhookServer` | WebSocket 握手、心跳和重连，HTTP 连接池、请求聚合和健康检查 |
+| `org.java-websocket:Java-WebSocket` | 1.6.1（测试） | `WsEndToEndTest` | 模拟 NapCat WebSocket 服务端 |
+| `org.slf4j:slf4j-nop` | 2.0.20（测试） | WsEndToEndTest | 空实现，屏蔽 Java-WebSocket 的 SLF4J 绑定告警；项目日志统一走 `java.util.logging` |
 | `org.junit.jupiter:junit-jupiter` | 6.1.3（`test`） | `src/test/...` | 测试框架 |
 
 ---
@@ -34,12 +35,10 @@
 
 | 技术 | 所在类 | 作用 |
 | --- | --- | --- |
-| `java.net.http.HttpClient` | `HttpMessenger` | HTTP 模式出站：向 NapCat HTTP 服务器 POST OneBot 动作（`/send_private_msg`、`/send_group_msg`），连接超时 10s / 请求超时 30s，可选 `Authorization: Bearer` |
-| `com.sun.net.httpserver.HttpServer` | `WebhookServer` | HTTP 模式入站：监听 `/napcat` 接收事件上报、`/health` 健康检查；限制请求体 8MB；读超时由虚拟线程执行器承载 |
 | `java.lang.ProcessBuilder` + `Process` | `ClaudeRunner` | 启动/管理 `claude` 子进程：清空并重建环境变量（去掉 `CLAUDECODE*` 等嵌套会话标记）、设置工作目录、stdin 写 prompt、并发读取 stdout/stderr、`waitFor(timeout)` + `destroyForcibly()` |
-| 虚拟线程 `Thread.ofVirtual()` / `Executors.newVirtualThreadPerTaskExecutor()` | `Dispatcher`、`WebhookServer`、`ClaudeRunner` | 每个会话一个串行执行器；每个 HTTP 请求一个线程；读取子进程输出的两个辅助线程。阻塞式 I/O（等模型、等回执）不占用平台线程 |
+| 虚拟线程 `Thread.ofVirtual()` / `Executors.newVirtualThreadPerTaskExecutor()` | `Dispatcher`、`ClaudeRunner` | 每个会话一个串行执行器；读取子进程输出的两个辅助线程。阻塞式 I/O（等模型、等回执）不占用平台线程 |
 | `CompletableFuture` + `ConcurrentHashMap` | `WebSocketMessenger` | `echo` 与响应配对：发送时注册 future，收到 `echo` 响应时 `complete`，最多等 30s；断线时 `failPending` 统一失败 |
-| `ConcurrentHashMap` / `CountDownLatch` / `AtomicBoolean` | `Dispatcher`、`WebSocketMessenger` | 会话执行器表（惰性创建）；连接关闭等待与重连状态判断 |
+| `ConcurrentHashMap` / `AtomicBoolean` | `Dispatcher`、`WebSocketMessenger` | 会话执行器表（惰性创建）；连接关闭等待与重连状态判断 |
 | `ScheduledExecutorService`（守护线程） | `ReplyService` | 等待提示定时器：N 秒后回「还在处理中，请稍候…」，结果返回后取消 |
 | `Executors.newSingleThreadScheduledExecutor` + `Thread.sleep(150)` | `ReplyService` | 分段发送的节奏控制 |
 | `java.util.logging`（`Logger`、`Handler`、`Formatter`） | `Main` 及各业务类 | 统一日志 API；`Main.BridgeFormatter` 输出「时间戳 [级别] logger: 消息」格式 |
@@ -48,7 +47,7 @@
 | `java.security.MessageDigest.isEqual` | `WebhookServer` | 常量时间比较 webhook token，避免时序侧信道 |
 | `java.net.URLDecoder` | `WebhookServer` | 解析 `?access_token=` 查询参数 |
 | `java.util.regex`（`Pattern`/`Matcher`） | `MessageParser` | 解析 CQ 码 `[CQ:type,key=value...]` 字符串格式 |
-| `java.time`（`DateTimeFormatter`、`Duration`） | `SessionStore`、`Main`、`HttpMessenger` | 会话时间戳、日志时间格式、HTTP 超时 |
+| `java.time`（`DateTimeFormatter`、`Duration`） | `SessionStore`、`Main` | 会话时间戳、日志时间格式 |
 | Java 语言特性：`record`、`switch` 表达式 + 模式匹配、文本块 | `IncomingMessage`、`OneBotAction`、`Commands`、`MessageParser`、`ConversationService` | 精简数据模型、命令分发与消息解析代码 |
 | `@FunctionalInterface`、`Runnable` 取消句柄 | `ChatClient`、`ReplyService` | 模型客户端抽象为函数式接口；`scheduleNotice` 返回取消动作，在 `try/finally` 中释放 |
 
@@ -63,7 +62,7 @@
 | `maven-shade-plugin` 3.6.2 | `package` 阶段打 fat jar：`finalName=cc-napcat`、`Main-Class: cc.napcat.bridge.Main`、排除签名文件与 `module-info.class` |
 | `run.bat` | Windows 启动脚本：jar 不存在时执行 `mvn -q -DskipTests package`，再 `java -jar target\cc-napcat.jar --config config.properties` |
 | `docker-compose.yml` | 仅编排 `napcat` 服务：映射 6099（WebUI）/3000（HTTP）/3001（WS），持久化 `data/qq`、`data/config`、`data/plugins`；容器内 `127.0.0.1` 不指向宿主机，桥接程序在宿主机通过映射端口连接 |
-| `run.bat` / `mvn test` | 直接运行 JAR 与测试，无需额外运行时依赖（fat jar 自带 Jackson 与 Java-WebSocket） |
+| `run.bat` / `mvn test` | 直接运行 JAR 与测试，无需额外运行时依赖（fat jar 自带 Jackson 与 Netty） |
 
 ---
 

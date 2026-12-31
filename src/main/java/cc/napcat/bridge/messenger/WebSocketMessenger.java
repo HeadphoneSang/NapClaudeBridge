@@ -5,18 +5,17 @@ import cc.napcat.bridge.util.TextUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import org.java_websocket.client.WebSocketClient;
-import org.java_websocket.drafts.Draft_6455;
-import org.java_websocket.handshake.ServerHandshake;
+import io.netty.channel.*;
+import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.handler.codec.http.DefaultHttpHeaders;
+import io.netty.handler.codec.http.websocketx.*;
+import io.netty.handler.timeout.*;
 
 import java.net.URI;
-import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -36,18 +35,22 @@ public final class WebSocketMessenger implements Messenger {
     private final Map<String, CompletableFuture<JsonNode>> pending = new ConcurrentHashMap<>();
     private final AtomicBoolean running = new AtomicBoolean(true);
 
-    private volatile WebSocketClient client;
-    private volatile boolean connected = false;
+    private final NioEventLoopGroup group = new NioEventLoopGroup(1);
+    private volatile Channel client;
+    private int delay = 1;
 
     public WebSocketMessenger(String url, String token) {
         this.uri = URI.create(url);
+        if (uri.getHost() == null || !("ws".equalsIgnoreCase(uri.getScheme()) || "wss".equalsIgnoreCase(uri.getScheme()))) {
+            throw new IllegalArgumentException("bridge.ws.url 需要有效的 ws 或 wss 地址");
+        }
         this.token = token == null ? "" : token;
     }
 
     @Override
     public boolean sendText(String kind, long targetId, String text) {
-        WebSocketClient c = client;
-        if (c == null || !connected) {
+        Channel c = client;
+        if (c == null || !c.isActive() || c.eventLoop().inEventLoop()) {
             LOG.severe("NapCat WebSocket 未连接，无法发送消息");
             return false;
         }
@@ -62,7 +65,10 @@ public final class WebSocketMessenger implements Messenger {
         CompletableFuture<JsonNode> future = new CompletableFuture<>();
         pending.put(echo, future);
         try {
-            c.send(MAPPER.writeValueAsString(payload));
+            if (client != c) return false;
+            c.writeAndFlush(new TextWebSocketFrame(payload.toString())).addListener(f -> {
+                if (!f.isSuccess()) future.completeExceptionally(f.cause());
+            });
             JsonNode resp = future.get(30, TimeUnit.SECONDS);
             if (!OneBotAction.isOk(resp)) {
                 LOG.severe("WS 调用 " + action.name() + " 返回失败：" + TextUtils.truncate(String.valueOf(resp), 300));
@@ -70,6 +76,7 @@ public final class WebSocketMessenger implements Messenger {
             }
             return true;
         } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             LOG.severe("WS 调用 " + action.name() + " 失败：" + e);
             return false;
         } finally {
@@ -111,101 +118,85 @@ public final class WebSocketMessenger implements Messenger {
 
     /** 断开连接并停止重连（测试/退出用）。 */
     public void close() {
-        running.set(false);
-        WebSocketClient c = client;
-        if (c != null) {
-            try {
-                c.close();
-            } catch (Exception ignored) {
-            }
+        if (running.getAndSet(false)) {
+            group.shutdownGracefully(0, 3, TimeUnit.SECONDS);
+        }
+        if (!group.next().inEventLoop()) group.terminationFuture().syncUninterruptibly();
+    }
+
+    public void runForever(Consumer<JsonNode> onEvent) {
+        if (!running.get()) return;
+        group.next().execute(() -> connect(onEvent));
+        try {
+            group.terminationFuture().sync();
+        } catch (InterruptedException e) {
+            close();
+            Thread.currentThread().interrupt();
         }
     }
 
-    /** 主循环：连接 -> 等断开 -> 退避重连。阻塞当前线程。 */
-    public void runForever(Consumer<JsonNode> onEvent) {
-        double backoff = 1.0;
-        while (running.get()) {
-            CountDownLatch closed = new CountDownLatch(1);
-            AtomicBoolean released = new AtomicBoolean(false);
-            Runnable release = () -> {
-                if (released.compareAndSet(false, true)) {
-                    closed.countDown();
-                }
-            };
-            Map<String, String> headers = new HashMap<>();
-            if (!token.isEmpty()) {
-                headers.put("Authorization", "Bearer " + token);
+    // 所有连接状态变更和重连任务都在同一个 EventLoop 上执行。
+    private void connect(Consumer<JsonNode> onEvent) {
+        if (!running.get()) return;
+        var headers = new DefaultHttpHeaders();
+        if (!token.isEmpty()) headers.set("Authorization", "Bearer " + token);
+        var config = WebSocketClientProtocolConfig.newBuilder()
+                .webSocketUri(uri).customHeaders(headers).handshakeTimeoutMillis(15_000)
+                .maxFramePayloadLength(NettyClient.LIMIT).build();
+        var bootstrap = NettyClient.bootstrap(group, uri, new ChannelInitializer<Channel>() {
+            protected void initChannel(Channel ch) {
+                ch.pipeline().addLast(new IdleStateHandler(60, 30, 0),
+                        new WebSocketClientProtocolHandler(config),
+                        new WebSocketFrameAggregator(NettyClient.LIMIT), new Frames(onEvent));
             }
-
-            WebSocketClient c = new WebSocketClient(uri, new Draft_6455(), headers, 10_000) {
-                @Override
-                public void onOpen(ServerHandshake handshake) {
-                    WebSocketMessenger.this.connected = true;
-                    LOG.info("已连接 NapCat WebSocket：" + uri);
-                }
-
-                @Override
-                public void onMessage(String message) {
-                    handleRaw(message, onEvent);
-                }
-
-                @Override
-                public void onClose(int code, String reason, boolean remote) {
-                    WebSocketMessenger.this.connected = false;
-                    if (running.get()) {
-                        LOG.warning("NapCat WebSocket 连接关闭：code=" + code + " reason=" + reason);
-                    }
-                    release.run();
-                }
-
-                @Override
-                public void onError(Exception ex) {
-                    WebSocketMessenger.this.connected = false;
-                    if (running.get()) {
-                        LOG.warning("NapCat WebSocket 连接断开/失败：" + ex);
-                    }
-                    release.run();
-                }
-            };
-            this.client = c;
-            try {
-                boolean ok = c.connectBlocking(15, TimeUnit.SECONDS);
-                if (ok) {
-                    backoff = 1.0;
-                    closed.await();
-                } else {
-                    LOG.warning("NapCat WebSocket 连接超时");
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            } catch (Exception e) {
-                if (running.get()) {
-                    LOG.warning("NapCat WebSocket 连接失败：" + e);
-                }
-            } finally {
-                connected = false;
-                if (this.client == c) {
-                    this.client = null;
-                }
-                failPending();
-                try {
-                    c.close();
-                } catch (Exception ignored) {
-                }
+        });
+        var connection = bootstrap.connect();
+        connection.addListener(f -> {
+            if (!f.isSuccess()) LOG.warning("WS 连接失败：" + f.cause());
+        });
+        connection.channel().closeFuture().addListener(f -> {
+            client = null;
+            failPending();
+            if (running.get()) {
+                LOG.info(delay + " 秒后重连 NapCat WebSocket");
+                group.next().schedule(() -> connect(onEvent), delay, TimeUnit.SECONDS);
+                delay = Math.min(30, delay * 2);
             }
-            if (!running.get()) {
-                break;
+        });
+    }
+
+    private final class Frames extends SimpleChannelInboundHandler<WebSocketFrame> {
+        private final Consumer<JsonNode> onEvent;
+
+        Frames(Consumer<JsonNode> onEvent) {
+            this.onEvent = onEvent;
+        }
+
+        @Override
+        public void userEventTriggered(ChannelHandlerContext ctx, Object event) {
+            if (event == WebSocketClientProtocolHandler.ClientHandshakeStateEvent.HANDSHAKE_COMPLETE) {
+                client = ctx.channel();
+                delay = 1;
+                LOG.info("已连接 NapCat WebSocket");
+            } else if (event == WebSocketClientProtocolHandler.ClientHandshakeStateEvent.HANDSHAKE_TIMEOUT) {
+                ctx.close();
+            } else if (event instanceof IdleStateEvent idle && client == ctx.channel()) {
+                if (idle.state() == IdleState.READER_IDLE) ctx.close();
+                else ctx.writeAndFlush(new PingWebSocketFrame()).addListener(ChannelFutureListener.CLOSE_ON_FAILURE);
+            } else {
+                ctx.fireUserEventTriggered(event);
             }
-            long delay = Math.max(1, (long) backoff);
-            LOG.info(delay + " 秒后重连 NapCat WebSocket…");
-            try {
-                Thread.sleep(delay * 1000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            }
-            backoff = Math.min(backoff * 2, 30.0);
+        }
+
+        @Override
+        protected void channelRead0(ChannelHandlerContext ctx, WebSocketFrame frame) {
+            if (frame instanceof TextWebSocketFrame text) handleRaw(text.text(), onEvent);
+        }
+
+        @Override
+        public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
+            LOG.warning("WS 连接异常：" + cause.getClass().getSimpleName());
+            ctx.close();
         }
     }
 }

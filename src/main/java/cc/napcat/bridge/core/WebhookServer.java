@@ -3,16 +3,21 @@ package cc.napcat.bridge.core;
 import cc.napcat.bridge.config.Config;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
+import io.netty.bootstrap.ServerBootstrap;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.*;
+import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.socket.nio.NioServerSocketChannel;
+import io.netty.handler.codec.http.*;
+import io.netty.handler.timeout.ReadTimeoutHandler;
 
 import java.io.IOException;
-import java.io.OutputStream;
+import java.net.URI;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -28,43 +33,76 @@ public final class WebhookServer {
 
     private final Config cfg;
     private final Dispatcher dispatcher;
-    private final HttpServer server;
+    private final NioEventLoopGroup group = new NioEventLoopGroup(2);
+    private Channel server;
 
-    public WebhookServer(Config cfg, Dispatcher dispatcher) throws IOException {
+    public WebhookServer(Config cfg, Dispatcher dispatcher) {
         this.cfg = cfg;
         this.dispatcher = dispatcher;
-        this.server = HttpServer.create(new InetSocketAddress(cfg.httpHost, cfg.httpPort), 0);
-        this.server.createContext("/", this::handle);
-        this.server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
     }
 
     public int port() {
-        return server.getAddress().getPort();
+        return ((InetSocketAddress) server.localAddress()).getPort();
     }
 
-    public void start() {
-        server.start();
+    public void start() throws IOException {
+        var bind = new ServerBootstrap().group(group).channel(NioServerSocketChannel.class)
+                .childHandler(new ChannelInitializer<Channel>() {
+                    protected void initChannel(Channel ch) {
+                        ch.pipeline().addLast(new ReadTimeoutHandler(30), new HttpServerCodec(),
+                                new HttpObjectAggregator(MAX_BODY_BYTES), new Requests());
+                    }
+                }).bind(cfg.httpHost, cfg.httpPort).awaitUninterruptibly();
+        if (!bind.isSuccess()) {
+            stop();
+            throw new IOException("HTTP bind failed", bind.cause());
+        }
+        server = bind.channel();
+    }
+
+    public void awaitClose() throws InterruptedException {
+        server.closeFuture().sync();
     }
 
     public void stop() {
-        server.stop(0);
+        group.shutdownGracefully(0, 3, TimeUnit.SECONDS).syncUninterruptibly();
     }
 
-    private void handle(HttpExchange ex) throws IOException {
+    private final class Requests extends SimpleChannelInboundHandler<FullHttpRequest> {
+        protected void channelRead0(ChannelHandlerContext ctx, FullHttpRequest request) {
+            if (!request.decoderResult().isSuccess()) {
+                sendJson(ctx, request, 400, "{\"error\":\"bad request\"}");
+                return;
+            }
+            handle(ctx, request);
+        }
+
+        public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
+            ctx.close();
+        }
+    }
+
+    private void handle(ChannelHandlerContext ctx, FullHttpRequest ex) {
         try {
-            String method = ex.getRequestMethod();
-            String path = stripTrailingSlash(ex.getRequestURI().getPath());
+            String method = ex.method().name();
+            String path;
+            try {
+                path = stripTrailingSlash(URI.create(ex.uri()).getPath());
+            } catch (IllegalArgumentException e) {
+                sendJson(ctx, ex, 400, "{\"error\":\"bad request\"}");
+                return;
+            }
 
             if (method.equals("GET")) {
                 if (path.equals("/health")) {
-                    sendJson(ex, 200, "{\"status\":\"ok\",\"mode\":\"http\"}");
+                    sendJson(ctx, ex, 200, "{\"status\":\"ok\",\"mode\":\"http\"}");
                 } else {
-                    sendJson(ex, 404, "{\"error\":\"not found\"}");
+                    sendJson(ctx, ex, 404, "{\"error\":\"not found\"}");
                 }
                 return;
             }
             if (!method.equals("POST")) {
-                sendJson(ex, 405, "{\"error\":\"method not allowed\"}");
+                sendJson(ctx, ex, 405, "{\"error\":\"method not allowed\"}");
                 return;
             }
 
@@ -73,32 +111,27 @@ public final class WebhookServer {
                 expectedPath = "/";
             }
             if (!path.equals(expectedPath)) {
-                sendJson(ex, 404, "{\"error\":\"not found\"}");
+                sendJson(ctx, ex, 404, "{\"error\":\"not found\"}");
                 return;
             }
             if (!tokenOk(ex)) {
-                LOG.warning("收到 token 不匹配的 webhook 请求，已拒绝（来自 " + ex.getRemoteAddress() + "）");
-                sendJson(ex, 401, "{\"error\":\"unauthorized\"}");
+                LOG.warning("收到 token 不匹配的 webhook 请求，已拒绝（来自 " + ctx.channel().remoteAddress() + "）");
+                sendJson(ctx, ex, 401, "{\"error\":\"unauthorized\"}");
                 return;
             }
-            byte[] body = ex.getRequestBody().readAllBytes();
-            if (body.length == 0) {
-                sendJson(ex, 400, "{\"error\":\"empty body\"}");
-                return;
-            }
-            if (body.length > MAX_BODY_BYTES) {
-                sendJson(ex, 413, "{\"error\":\"body too large\"}");
+            if (!ex.content().isReadable()) {
+                sendJson(ctx, ex, 400, "{\"error\":\"empty body\"}");
                 return;
             }
             JsonNode event;
             try {
-                event = MAPPER.readTree(new String(body, StandardCharsets.UTF_8));
+                event = MAPPER.readTree(ex.content().toString(StandardCharsets.UTF_8));
             } catch (Exception e) {
-                sendJson(ex, 400, "{\"error\":\"invalid json\"}");
+                sendJson(ctx, ex, 400, "{\"error\":\"invalid json\"}");
                 return;
             }
             if (event == null || !event.isObject()) {
-                sendJson(ex, 400, "{\"error\":\"invalid event\"}");
+                sendJson(ctx, ex, 400, "{\"error\":\"invalid event\"}");
                 return;
             }
             try {
@@ -106,28 +139,23 @@ public final class WebhookServer {
             } catch (Exception e) {
                 LOG.log(Level.SEVERE, "处理 webhook 事件失败", e);
             }
-            sendJson(ex, 200, "{\"status\":\"ok\"}");
+            sendJson(ctx, ex, 200, "{\"status\":\"ok\"}");
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "处理 HTTP 请求失败", e);
-            try {
-                sendJson(ex, 500, "{\"error\":\"internal error\"}");
-            } catch (Exception ignored) {
-            }
-        } finally {
-            ex.close();
+            sendJson(ctx, ex, 500, "{\"error\":\"internal error\"}");
         }
     }
 
-    private boolean tokenOk(HttpExchange ex) {
+    private boolean tokenOk(FullHttpRequest ex) {
         String expected = cfg.webhookToken;
         if (expected.isEmpty()) {
             return true;
         }
-        String auth = ex.getRequestHeaders().getFirst("Authorization");
+        String auth = ex.headers().get("Authorization");
         if (auth != null && auth.startsWith("Bearer ") && constantTimeEquals(auth.substring(7).strip(), expected)) {
             return true;
         }
-        String token = queryParam(ex.getRequestURI().getRawQuery(), "access_token");
+        String token = queryParam(URI.create(ex.uri()).getRawQuery(), "access_token");
         return token != null && constantTimeEquals(token, expected);
     }
 
@@ -166,12 +194,14 @@ public final class WebhookServer {
         return p;
     }
 
-    private static void sendJson(HttpExchange ex, int status, String json) throws IOException {
-        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
-        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
-        ex.sendResponseHeaders(status, bytes.length);
-        try (OutputStream out = ex.getResponseBody()) {
-            out.write(bytes);
-        }
+    private static void sendJson(ChannelHandlerContext ctx, FullHttpRequest request, int status, String json) {
+        var response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.valueOf(status),
+                Unpooled.copiedBuffer(json, StandardCharsets.UTF_8));
+        response.headers().set(HttpHeaderNames.CONTENT_TYPE, "application/json; charset=utf-8");
+        HttpUtil.setContentLength(response, response.content().readableBytes());
+        boolean keepAlive = request.decoderResult().isSuccess() && HttpUtil.isKeepAlive(request);
+        HttpUtil.setKeepAlive(response, keepAlive);
+        var write = ctx.writeAndFlush(response);
+        if (!keepAlive) write.addListener(ChannelFutureListener.CLOSE);
     }
 }
